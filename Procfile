@@ -1,1 +1,1 @@
-web: gunicorn run:app
+web: gunicorn --no-control-socket run:app

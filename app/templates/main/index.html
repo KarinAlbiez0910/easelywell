@@ -259,8 +259,8 @@
 </div>
 
 <script>
-    // ── Replace with your actual n8n webhook URL after activating the workflow ──
-    const N8N_WEBHOOK_URL = "/api/classify";
+    // Backend endpoint that classifies the message with OpenAI
+    const CLASSIFY_URL = "/api/classify";
 
     const toggle   = document.getElementById("chat-toggle");
     const box      = document.getElementById("chat-box");
@@ -284,7 +284,7 @@
         appendMessage("Thinking... 🌿", "bot thinking");
 
         try {
-            const res = await fetch(N8N_WEBHOOK_URL, {
+            const res = await fetch(CLASSIFY_URL, {
                 method: "POST",
                 headers: { "Content-Type": "application/json" },
                 body: JSON.stringify({ message: text })

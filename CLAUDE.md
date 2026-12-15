@@ -4,7 +4,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## Project Overview
 
-EaselyWell is a Flask web app for personalized nutrition guidance. Users select health concerns, browse ingredients, and get recipe recommendations filtered by dietary preferences (vegan, vegetarian, pescatarian, flexitarian). An n8n-powered chat widget on the landing page classifies health concerns via AI.
+EaselyWell is a Flask web app for personalized nutrition guidance. Users select health concerns, browse ingredients, and get recipe recommendations filtered by dietary preferences (vegan, vegetarian, pescatarian, flexitarian). A chat widget on the landing page classifies health concerns via OpenAI.
 
 ## Development Commands
 
@@ -67,10 +67,13 @@ Users interact with recipes via `UserFavouriteRecipe`, `Feedback`, and `Event` (
 ### Frontend
 - Server-side rendered **Jinja2 templates** with Tailwind CSS (CDN)
 - Vanilla JS for interactive elements (favorite toggle, feedback forms, chat widget)
-- Chat widget POSTs to `/api/classify`, which proxies to the n8n webhook
+- Chat widget POSTs to `/api/classify`, which classifies the message with OpenAI
 
 ### AI Integration
-The landing page chat widget sends messages to `https://ai-software-egnineering.app.n8n.cloud/webhook/easelywell-classifier` via `/api/classify`. The n8n workflow classifies user input into health concerns and returns a redirect URL.
+All LLM calls use OpenAI `gpt-4o-mini` directly from `app/main/routes.py` and need `OPENAI_API_KEY`:
+- `/api/classify` — landing page chat widget; classifies the message into one of the health concern slugs in `CONCERN_REPLIES` (or `unknown`), and the widget redirects to `/concerns?select=<slug>`
+- `/nutrients/<id>` and `/api/explain/nutrient/<id>` — nutrient explanations
+- `/analytics/explain` — analytics insights
 
 ## Environment Variables
 ```
@@ -78,6 +81,7 @@ FLASK_APP=run.py
 FLASK_ENV=development
 SECRET_KEY=...
 DATABASE_URL=postgresql://easelyadmin:easely123@localhost/easelywell
+OPENAI_API_KEY=...
 ```
 
 Docker Compose overrides `DATABASE_URL` to use `db` as the host.

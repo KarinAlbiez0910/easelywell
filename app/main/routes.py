@@ -1,5 +1,4 @@
 
-import requests
 import json
 from flask import render_template, request, redirect, url_for, flash, jsonify
 from flask_login import login_required, current_user
@@ -11,7 +10,27 @@ from app.models import (
     Recipe, RecipeIngredient,
     UserFavouriteRecipe
 )
-N8N_WEBHOOK_URL = "https://ai-software-egnineering.app.n8n.cloud/webhook/easelywell-classifier"
+# Health concern slugs the chat widget can redirect to (matched on /concerns?select=<slug>)
+CONCERN_REPLIES = {
+    "iron_deficiency": "Iron levels - redirecting you now",
+    "high_cholesterol": "Cholesterol support - redirecting you now",
+    "high_blood_pressure": "Blood pressure support - redirecting you now",
+    "vitamin_d_deficiency": "Vitamin D support - redirecting you now",
+    "gut_health": "Gut health support - redirecting you now",
+    "low_energy_fatigue": "Energy support - redirecting you now",
+    "bone_health": "Bone health support - redirecting you now",
+    "anxiety_stress": "Stress support - redirecting you now",
+    "chronic_inflammation": "Inflammation support - redirecting you now",
+    "immune_support": "Immune support - redirecting you now",
+    "unknown": "Could you tell me more about how you feel?",
+}
+
+CLASSIFIER_PROMPT = (
+    "You classify a short message from a user of a nutrition guidance app into exactly one "
+    "health concern. Allowed values: " + ", ".join(CONCERN_REPLIES) + ". "
+    "Use \"unknown\" if the message is unrelated, unclear, or fits none of them. "
+    "Do not give advice. Respond only with JSON in the form {\"concern\": \"<value>\"}."
+)
 _nutrient_explanation_cache = {}
 
 def track_event(event_type, concern_id=None, recipe_id=None, meta=None):
@@ -360,43 +379,37 @@ Please provide 3 to 5 plain-language, actionable insights based on this data. Fo
 
 @bp.route('/api/classify', methods=['POST'])
 def classify():
-    data = request.get_json()
+    import os
+    from openai import OpenAI
+
+    data = request.get_json(silent=True) or {}
+    message = (data.get("message") or "").strip()[:300]
+    if not message:
+        return jsonify({"reply": CONCERN_REPLIES["unknown"], "concern_slug": None})
+
     try:
-        response = requests.post(
-            N8N_WEBHOOK_URL,
-            json={"message": data.get("message", "")},
-            timeout=10
+        client = OpenAI(api_key=os.environ.get("OPENAI_API_KEY"))
+        response = client.chat.completions.create(
+            model="gpt-4o-mini",
+            temperature=0,
+            max_tokens=30,
+            response_format={"type": "json_object"},
+            messages=[
+                {"role": "system", "content": CLASSIFIER_PROMPT},
+                {"role": "user", "content": message},
+            ],
         )
-        raw_text = response.text
-        if raw_text.startswith('='):
-            raw_text = raw_text[1:]
-        raw = json.loads(raw_text)
-        reply_text = raw.get("reply", "{}")
-        import re
-        reply_text = re.sub(r'```json\n|```', '', reply_text).strip()
-        inner = json.loads(reply_text)
-        concern = inner.get("concern", "unknown")
-
-        replies = {
-            "iron_deficiency": "Iron levels - redirecting you now",
-            "high_cholesterol": "Cholesterol support - redirecting you now",
-            "high_blood_pressure": "Blood pressure support - redirecting you now",
-            "vitamin_d_deficiency": "Vitamin D support - redirecting you now",
-            "gut_health": "Gut health support - redirecting you now",
-            "low_energy_fatigue": "Energy support - redirecting you now",
-            "bone_health": "Bone health support - redirecting you now",
-            "anxiety_stress": "Stress support - redirecting you now",
-            "chronic_inflammation": "Inflammation support - redirecting you now",
-            "immune_support": "Immune support - redirecting you now",
-            "unknown": "Could you tell me more about how you feel?"
-        }
-
-        reply = replies.get(concern, replies["unknown"])
-        return jsonify({"reply": reply, "concern_slug": concern})
-
+        result = json.loads(response.choices[0].message.content)
+        concern = result.get("concern", "unknown")
     except Exception as e:
-        print(f"DEBUG Error: {str(e)}")
+        print(f"Classifier error: {e}")
         return jsonify({"reply": "Sorry, I could not connect right now!"}), 500
+
+    if concern not in CONCERN_REPLIES or concern == "unknown":
+        # No redirect: ask the user to describe how they feel instead
+        return jsonify({"reply": CONCERN_REPLIES["unknown"], "concern_slug": None})
+
+    return jsonify({"reply": CONCERN_REPLIES[concern], "concern_slug": concern})
 
 
 @bp.route('/api/explain/nutrient/<int:nutrient_id>')
